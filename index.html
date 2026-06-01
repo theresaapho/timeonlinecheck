@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turn Timer Online</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    <style>
+        body {
+            margin: 0; padding: 0;
+            background-color: #0d0e12; color: #f1f1f3;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex; justify-content: center; align-items: center;
+            min-height: 100vh;
+        }
+        .app-container { width: 100%; max-width: 450px; padding: 20px; box-sizing: border-box; }
+        .card {
+            background-color: #16171e; border: 1px solid #232530;
+            border-radius: 12px; padding: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5); text-align: center;
+        }
+        h1 { font-size: 1.3rem; color: #00ffcc; text-transform: uppercase; margin: 0 0 20px 0; }
+        p { font-size: 0.85rem; color: #8c8f9f; line-height: 1.5; }
+        .input-group { display: flex; flex-direction: column; gap: 10px; margin-bottom: 15px; text-align: left; }
+        label { font-size: 0.75rem; font-weight: bold; color: #8c8f9f; }
+        input {
+            background-color: #0d0e12; border: 1px solid #2d303f;
+            padding: 12px; border-radius: 6px; color: #fff;
+            font-size: 0.9rem; box-sizing: border-box; width: 100%;
+        }
+        .btn {
+            background-color: #00ffcc; color: #000; border: none;
+            padding: 14px; border-radius: 6px; font-size: 0.9rem;
+            font-weight: bold; cursor: pointer; width: 100%;
+            transition: all 0.2s ease; margin-top: 5px;
+        }
+        .btn:hover { background-color: #00cca3; }
+        .btn-secondary { background-color: transparent; border: 1px solid #2d303f; color: #f1f1f3; }
+        .btn-secondary:hover { background-color: rgba(255, 255, 255, 0.05); }
+        .player-list {
+            margin: 20px 0; padding: 10px; background-color: #0d0e12;
+            border-radius: 8px; max-height: 200px; overflow-y: auto;
+            text-align: left; border: 1px solid #232530;
+        }
+        .player-item {
+            font-size: 0.85rem; padding: 10px 12px;
+            border-bottom: 1px solid #1a1b24; display: flex;
+            justify-content: space-between; align-items: center;
+        }
+        .player-item:last-child { border-bottom: none; }
+        .player-item.active { color: #00ffcc; font-weight: bold; background-color: rgba(0, 255, 204, 0.05); border-radius: 4px; }
+        .timer-display { font-size: 4.5rem; font-weight: bold; font-family: monospace, sans-serif; color: #fff; margin: 20px 0; }
+        .timer-display.warning { color: #ff0055; animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        .active-player-name { font-size: 1.2rem; font-weight: bold; color: #00ffcc; margin-bottom: 5px; }
+        .badge { background-color: #232530; padding: 3px 8px; border-radius: 4px; font-size: 0.7rem; color: #ffcc00; }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <!-- Màn hình Join -->
+        <div class="card" id="screenJoin">
+            <h1>Turn Timer Online</h1>
+            <p>Đồng bộ thời gian thực. Nhập tên và tạo phòng hoặc nhập mã để tham gia.</p>
+            <div class="input-group">
+                <label>Tên của bạn:</label>
+                <input type="text" id="inputName" placeholder="Tên hiển thị...">
+            </div>
+            <div class="input-group">
+                <label>Mã phòng (để trống nếu muốn tạo mới):</label>
+                <input type="text" id="inputRoomId" placeholder="Mã phòng...">
+            </div>
+            <button class="btn" onclick="joinRoom()">VÀO PHÒNG</button>
+        </div>
+
+        <!-- Màn hình Lobby -->
+        <div class="card" id="screenLobby" style="display:none;">
+            <h1>Phòng Chờ (<span id="lblRoomId" style="color: #00ffcc;">--</span>)</h1>
+            <p>Danh sách người chơi hiện tại:</p>
+            <div class="player-list" id="lobbyPlayerList"></div>
+            <div id="hostControls" style="display: none;">
+                <div class="input-group">
+                    <label>Thời gian mỗi lượt (giây):</label>
+                    <input type="number" id="inputDuration" value="45" min="5">
+                </div>
+                <button class="btn" onclick="startGame()">BẮT ĐẦU CHƠI</button>
+            </div>
+            <p id="lblWaitHost" style="display: none; color: #ffcc00;">Đợi chủ phòng bắt đầu game...</p>
+        </div>
+
+        <!-- Màn hình Game -->
+        <div class="card" id="screenGame" style="display:none;">
+            <p style="margin: 0;">LƯỢT CHƠI CỦA:</p>
+            <div class="active-player-name" id="lblActivePlayer">--</div>
+            <div class="timer-display" id="timerDisplay">00</div>
+            <button class="btn" id="btnEndTurn" onclick="endTurn()" style="font-size: 1.1rem; padding: 18px;">KẾT THÚC LƯỢT</button>
+            <p style="text-align: left; font-size: 0.75rem; margin-top: 20px; color: #8c8f9f;">Thứ tự lượt chơi:</p>
+            <div class="player-list" id="gamePlayerList" style="margin-top: 5px;"></div>
+            <button class="btn btn-secondary" onclick="exitGame()" style="margin-top: 15px;">Thoát Phòng</button>
+        </div>
+    </div>
+
+    <script>
+        // Cơ sở dữ liệu Firebase Realtime công cộng
+        const firebaseConfig = { databaseURL: "https://turn-timer-demo-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        let roomId = '';
+        let myId = 'user_' + Math.random().toString(36).substr(2, 9);
+        let myName = '';
+        let isHost = false;
+        let players = [];
+        let activePlayerIndex = 0;
+        let turnDuration = 45;
+        let lastTurnStartTime = 0;
+        let isGameStarted = false;
+        let timerInterval = null;
+
+        function playBeep(frequency, duration) {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+                oscillator.type = 'sine';
+                oscillator.frequency.value = frequency;
+                gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.has('room')) {
+            document.getElementById('inputRoomId').value = urlParams.get('room');
+        }
+
+        function joinRoom() {
+            myName = document.getElementById('inputName').value.trim();
+            if (!myName) { alert("Vui lòng nhập tên!"); return; }
+
+            let inputRoom = document.getElementById('inputRoomId').value.trim().toUpperCase();
+            if (!inputRoom) {
+                roomId = Math.random().toString(36).substr(2, 5).toUpperCase();
+                isHost = true;
+            } else {
+                roomId = inputRoom;
+                isHost = false;
+            }
+
+            window.history.pushState({}, '', `?room=${roomId}`);
+
+            const playerRef = database.ref(`rooms/${roomId}/players/${myId}`);
+            playerRef.set({
+                id: myId, name: myName, isHost: isHost,
+                joinedAt: firebase.database.ServerValue.TIMESTAMP
+            });
+
+            playerRef.onDisconnect().remove();
+
+            document.getElementById('screenJoin').style.display = 'none';
+            document.getElementById('screenLobby').style.display = 'block';
+            document.getElementById('lblRoomId').innerText = roomId;
+
+            if (isHost) {
+                document.getElementById('hostControls').style.display = 'block';
+            } else {
+                document.getElementById('lblWaitHost').style.display = 'block';
+            }
+
+            listenToRoomUpdates();
+        }
+
+        function listenToRoomUpdates() {
+            database.ref(`rooms/${roomId}/players`).on('value', (snapshot) => {
+                const data = snapshot.val();
+                players = [];
+                if (data) {
+                    for (let id in data) { players.push(data[id]); }
+                    players.sort((a, b) => a.joinedAt - b.joinedAt);
+                }
+                updateLobbyUI();
+                if (isGameStarted) updateGamePlayerListUI();
+            });
+
+            database.ref(`rooms/${roomId}/gameState`).on('value', (snapshot) => {
+                const state = snapshot.val();
+                if (state) {
+                    turnDuration = state.turnDuration || 45;
+                    activePlayerIndex = state.activePlayerIndex || 0;
+                    lastTurnStartTime = state.lastTurnStartTime || 0;
+
+                    if (state.status === 'playing' && !isGameStarted) {
+                        isGameStarted = true;
+                        switchToGameScreen();
+                    }
+                    if (isGameStarted) startLocalTimer();
+                }
+            });
+        }
+
+        function updateLobbyUI() {
+            const listDiv = document.getElementById('lobbyPlayerList');
+            listDiv.innerHTML = '';
+            if (players.length === 0) {
+                listDiv.innerHTML = `<div style="text-align:center; padding:15px; color:#666;">Đang kết nối...</div>`;
+                return;
+            }
+            players.forEach(p => {
+                listDiv.innerHTML += `<div class="player-item">
+                    <span>${p.name} ${p.id === myId ? '<span style="color:#00ffcc;">(Bạn)</span>' : ''}</span>
+                    ${p.isHost ? '<span class="badge">Chủ phòng</span>' : ''}
+                </div>`;
+            });
+        }
+
+        function updateGamePlayerListUI() {
+            const listDiv = document.getElementById('gamePlayerList');
+            if (!listDiv) return;
+            listDiv.innerHTML = '';
+            players.forEach((p, idx) => {
+                const isActive = idx === activePlayerIndex;
+                listDiv.innerHTML += `<div class="player-item ${isActive ? 'active' : ''}">
+                    <span>${idx + 1}. ${p.name} ${p.id === myId ? '(Bạn)' : ''}</span>
+                    <span>${isActive ? '● Đang chơi' : 'Chờ'}</span>
+                </div>`;
+            });
+        }
+
+        function startGame() {
+            if (!isHost) return;
+            const duration = parseInt(document.getElementById('inputDuration').value) || 45;
+            database.ref(`rooms/${roomId}/gameState`).set({
+                status: 'playing', turnDuration: duration,
+                activePlayerIndex: 0, lastTurnStartTime: firebase.database.ServerValue.TIMESTAMP
+            });
+        }
+
+        function switchToGameScreen() {
+            document.getElementById('screenLobby').style.display = 'none';
+            document.getElementById('screenGame').style.display = 'block';
+            updateGamePlayerListUI();
+        }
+
+        function startLocalTimer() {
+            clearInterval(timerInterval);
+            const timerDisplay = document.getElementById('timerDisplay');
+            const activePlayer = players[activePlayerIndex];
+            if (!activePlayer) return;
+            
+            document.getElementById('lblActivePlayer').innerText = activePlayer.name;
+            updateGamePlayerListUI();
+
+            const btnEndTurn = document.getElementById('btnEndTurn');
+            if (activePlayer.id === myId || isHost) {
+                btnEndTurn.disabled = false; btnEndTurn.style.opacity = '1';
+                btnEndTurn.innerText = "KẾT THÚC LƯỢT";
+            } else {
+                btnEndTurn.disabled = true; btnEndTurn.style.opacity = '0.4';
+                btnEndTurn.innerText = "ĐANG TRONG LƯỢT ĐỐI THỦ";
+            }
+
+            let lastWarnedSecond = -1;
+            timerInterval = setInterval(() => {
+                const elapsedSeconds = (Date.now() - lastTurnStartTime) / 1000;
+                const timeLeft = Math.max(0, Math.ceil(turnDuration - elapsedSeconds));
+                timerDisplay.innerText = timeLeft < 10 ? `0${timeLeft}` : timeLeft;
+
+                if (timeLeft <= 10) {
+                    timerDisplay.classList.add('warning');
+                    if (timeLeft <= 5 && timeLeft > 0 && lastWarnedSecond !== timeLeft) {
+                        lastWarnedSecond = timeLeft;
+                        playBeep(880, 0.1);
+                    }
+                } else {
+                    timerDisplay.classList.remove('warning');
+                }
+
+                if (timeLeft === 0) {
+                    clearInterval(timerInterval);
+                    playBeep(440, 0.6);
+                    if (activePlayer.id === myId || isHost) nextTurn();
+                }
+            }, 200); 
+        }
+
+        function endTurn() {
+            const activePlayer = players[activePlayerIndex];
+            if (activePlayer && (activePlayer.id === myId || isHost)) {
+                playBeep(1200, 0.08);
+                nextTurn();
+            }
+        }
+
+        function nextTurn() {
+            if (players.length === 0) return;
+            const nextIndex = (activePlayerIndex + 1) % players.length;
+            database.ref(`rooms/${roomId}/gameState`).update({
+                activePlayerIndex: nextIndex,
+                lastTurnStartTime: firebase.database.ServerValue.TIMESTAMP
+            });
+        }
+
+        function exitGame() {
+            if (confirm("Rời phòng?")) {
+                clearInterval(timerInterval);
+                database.ref(`rooms/${roomId}/players/${myId}`).remove();
+                window.location.href = window.location.pathname;
+            }
+        }
+    </script>
+</body>
+</html>
